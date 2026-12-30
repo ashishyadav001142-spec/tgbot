@@ -1,0 +1,22 @@
+{
+  "name": "tg-forcesub-vault-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fast, secure Telegram Force-Subscribe + Password-Protected File Vault Bot (Vercel + Supabase)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "set-webhook": "node scripts/set-webhook.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0",
+    "@vercel/functions": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}
