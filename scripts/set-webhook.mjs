@@ -46,7 +46,7 @@ if (cmd === 'info') {
   await call('setWebhook', {
     url: webhookUrl,
     secret_token: webhookSecret,
-    allowed_updates: ['message', 'callback_query'],
+    allowed_updates: ['message', 'callback_query', 'chat_join_request'],
     drop_pending_updates: true,
   });
 }
