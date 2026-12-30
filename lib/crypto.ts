@@ -1,10 +1,17 @@
 import crypto from 'node:crypto';
 
+const TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
 /**
- * Generates a cryptographically secure URL-safe link token (16 bytes -> 22 chars).
+ * Generates a short, cryptographically random, alphanumeric-only token (6 chars).
+ * No hyphens or underscores so links always stay blue/clickable in WhatsApp, SMS, and YouTube.
  */
 export function generateLinkToken(): string {
-  return crypto.randomBytes(12).toString('base64url');
+  let out = '';
+  for (let i = 0; i < 6; i += 1) {
+    out += TOKEN_ALPHABET[crypto.randomInt(0, TOKEN_ALPHABET.length)];
+  }
+  return out;
 }
 
 /**
