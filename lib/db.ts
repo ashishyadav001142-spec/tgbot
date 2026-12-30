@@ -68,7 +68,7 @@ export async function clearUserState(userId: number): Promise<void> {
 export async function getActiveChannels(): Promise<TgChannelRow[]> {
   const { data, error } = await getDb()
     .from('tg_channels')
-    .select('id, chat_id, title, username, invite_link, chat_type, is_active, added_at')
+    .select('id, chat_id, title, username, invite_link, chat_type, join_mode, is_active, added_at')
     .eq('is_active', true)
     .order('added_at', { ascending: true });
 
@@ -77,6 +77,41 @@ export async function getActiveChannels(): Promise<TgChannelRow[]> {
     throw error;
   }
   return (data ?? []) as TgChannelRow[];
+}
+
+export async function recordJoinRequest(chatId: number, userId: number): Promise<void> {
+  const { error } = await getDb()
+    .from('tg_join_requests')
+    .upsert(
+      {
+        chat_id: chatId,
+        user_id: userId,
+        requested_at: new Date().toISOString(),
+      },
+      { onConflict: 'chat_id,user_id' }
+    );
+
+  if (error) {
+    console.error('recordJoinRequest error:', error);
+  }
+}
+
+export async function getPendingRequestChatIds(
+  userId: number,
+  chatIds: number[]
+): Promise<Set<number>> {
+  if (chatIds.length === 0) return new Set();
+  const { data, error } = await getDb()
+    .from('tg_join_requests')
+    .select('chat_id')
+    .eq('user_id', userId)
+    .in('chat_id', chatIds);
+
+  if (error) {
+    console.error('getPendingRequestChatIds error:', error);
+    return new Set();
+  }
+  return new Set((data ?? []).map((row) => Number(row.chat_id)));
 }
 
 export async function isAuthorizedAdmin(userId: number): Promise<{ isAdmin: boolean; isOwner: boolean }> {
