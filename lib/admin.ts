@@ -534,11 +534,9 @@ async function handleCollectingItem(
 
   if (error) {
     console.error('tg_add_link_item error:', error);
-    await sendMessage(
-      chatId,
-      `❌ Item save nahi ho paaya.\n<code>${escapeHtml(error.message ?? 'Unknown error')}</code>\nDobara bhejein.`,
-      { reply_markup: collectingKeyboard() }
-    );
+    await sendMessage(chatId, '❌ Item save nahi ho paaya. Dobara bhejein.', {
+      reply_markup: collectingKeyboard(),
+    });
     return;
   }
 
@@ -902,8 +900,10 @@ export async function handleAdminMessage(msg: TelegramMessage, isOwner: boolean)
   const adminId = msg.from!.id;
   const chatId = msg.chat.id;
   const text = msg.text?.trim() ?? '';
+  const isSlashCmd = text.startsWith('/');
+  const cmdName = isSlashCmd ? text.split(/\s+/)[0].toLowerCase().split('@')[0] : '';
 
-  if (text === '/cancel') {
+  if (cmdName === '/cancel') {
     const existing = await getUserState(adminId);
     if (existing?.state === 'admin_collecting_items') {
       const linkId = Number(existing.data['link_id']);
@@ -916,15 +916,24 @@ export async function handleAdminMessage(msg: TelegramMessage, isOwner: boolean)
     return;
   }
 
-  if (text === '/start' || text === '/admin') {
+  if (cmdName === '/start' || cmdName === '/admin') {
     await clearUserState(adminId);
     await sendAdminHome(chatId, isOwner);
     return;
   }
 
+  // Silently ignore any unknown slash commands (e.g. /env, /api, /debug, /hack, etc.)
+  // from both sub-admins and owner so nothing leaks and no backdoor probing works.
+  if (isSlashCmd) {
+    return;
+  }
+
   const state = await getUserState(adminId);
   if (!state) {
-    await sendAdminHome(chatId, isOwner);
+    // Sub-admins sending random/idle messages get ZERO response; only owner sees home panel.
+    if (isOwner) {
+      await sendAdminHome(chatId, isOwner);
+    }
     return;
   }
 
