@@ -1,7 +1,7 @@
 import { waitUntil } from '@vercel/functions';
 import { getConfig } from '../lib/config.js';
 import { safeEqual } from '../lib/crypto.js';
-import { isAuthorizedAdmin } from '../lib/db.js';
+import { isAuthorizedAdmin, recordJoinRequest } from '../lib/db.js';
 import { handleAdminCallback, handleAdminMessage } from '../lib/admin.js';
 import { handleUserCallback, handleUserMessage, handleUserStartWithToken } from '../lib/user.js';
 import { runOpportunisticCleanup } from '../lib/cleanup.js';
@@ -38,7 +38,13 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    if (update.callback_query) {
+    if (update.chat_join_request) {
+      // Save pending join request (do NOT auto-approve; owner accepts later!)
+      await recordJoinRequest(
+        update.chat_join_request.chat.id,
+        update.chat_join_request.from.id
+      );
+    } else if (update.callback_query) {
       const query = update.callback_query;
       const fromId = query.from.id;
       const data = query.data ?? '';
