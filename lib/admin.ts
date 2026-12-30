@@ -607,18 +607,25 @@ async function handleGenerateLink(
 
   const text =
     `🎉 <b>Link Ready Hai!</b>\n\n` +
-    `🔗 <code>${deepLink}</code>\n\n` +
-    `📦 Total Items: <b>${link.item_count}</b>\n` +
-    `🔐 Password: <b>${link.has_password ? 'ON (5-digit)' : 'OFF (No Password)'}</b>\n` +
-    `📢 Force-Sub Channels: <b>${channels.length}</b>\n` +
-    `⏰ Auto-Delete: <b>${cfg.autoDeleteMinutes} minutes</b>\n\n` +
-    `<i>Is link ko kisi ko bhi share karein.</i>`;
+    `${deepLink}\n\n` +
+    `📦 Items: <b>${link.item_count}</b> • 🔐 ${link.has_password ? 'Password ON' : 'No Password'} • ⏰ ${cfg.autoDeleteMinutes}m Auto-Delete\n` +
+    `📢 Force-Sub: <b>${channels.length}</b>`;
 
   await sendMessage(chatId, text, {
+    disable_web_page_preview: true,
     reply_markup: {
       inline_keyboard: [
-        [{ text: '🚀 Open Link', url: deepLink }],
-        [{ text: '🏠 Admin Panel', callback_data: 'adm:home' }],
+        [
+          { text: '📋 Copy Link', copy_text: { text: deepLink } },
+          { text: '🚀 Open Link', url: deepLink },
+        ],
+        [
+          {
+            text: '📤 Share',
+            url: `https://t.me/share/url?url=${encodeURIComponent(deepLink)}`,
+          },
+          { text: '🏠 Admin Panel', callback_data: 'adm:home' },
+        ],
       ],
     },
   });
@@ -719,17 +726,21 @@ async function showOldLinks(chatId: number, page: number, editMessageId?: number
     const lock = l.has_password ? '🔒' : '🔓';
     const url = `https://t.me/${cfg.botUsername}?start=${l.token}`;
     return (
-      `<b>${from + i + 1}.</b> ${lock} <code>${l.token.slice(0, 8)}...</code> • ${l.item_count} items • ${l.access_count} opens\n` +
-      `   <code>${url}</code>`
+      `<b>${from + i + 1}.</b> ${lock} ${l.item_count} items • ${l.access_count} opens\n` +
+      `${url}`
     );
   });
 
-  const keyboardRows: InlineKeyboardMarkup['inline_keyboard'] = links.map((l, i) => [
-    {
-      text: `🗑️ Delete #${from + i + 1} (${l.token.slice(0, 6)})`,
-      callback_data: `adm:del_lk:${l.id}:${safePage}`,
-    },
-  ]);
+  const keyboardRows: InlineKeyboardMarkup['inline_keyboard'] = links.map((l, i) => {
+    const url = `https://t.me/${cfg.botUsername}?start=${l.token}`;
+    return [
+      { text: `📋 Copy #${from + i + 1}`, copy_text: { text: url } },
+      {
+        text: `🗑️ Delete #${from + i + 1}`,
+        callback_data: `adm:del_lk:${l.id}:${safePage}`,
+      },
+    ];
+  });
 
   const navRow: InlineKeyboardMarkup['inline_keyboard'][number] = [];
   if (safePage > 0) {
