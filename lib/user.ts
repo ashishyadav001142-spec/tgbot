@@ -230,7 +230,11 @@ export async function handleUserMessage(msg: TelegramMessage): Promise<void> {
     }
   }
 
-  // Plain /start (no token) or random message from non-admin -> ZERO RESPONSE!
+  // Plain /start (no token) or ANY other command/message from non-admin -> ZERO RESPONSE!
+  if (text.startsWith('/') && !text.startsWith('/start ')) {
+    return;
+  }
+
   const state = await getUserState(userId);
   if (!state || state.state !== 'user_awaiting_password') {
     return;
@@ -281,7 +285,9 @@ export async function handleUserMessage(msg: TelegramMessage): Promise<void> {
     return;
   }
 
-  const isMatch = verifyPassword(text, link.password_hash, link.password_salt);
+  // Never waste CPU running scrypt on oversized/non-5-digit payloads (still counts as a failed attempt)
+  const isFiveDigit = /^\d{5}$/.test(text);
+  const isMatch = isFiveDigit && verifyPassword(text, link.password_hash, link.password_salt);
   if (!isMatch) {
     const prevAttempts =
       attemptRow?.locked_until && new Date(attemptRow.locked_until).getTime() <= Date.now()
@@ -346,6 +352,11 @@ export async function handleUserCallback(query: TelegramCallbackQuery): Promise<
   }
 
   const token = data.slice('usr:chk:'.length).trim();
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(token)) {
+    await answerCallbackQuery(query.id);
+    return;
+  }
+
   const link = await findActiveLinkByToken(token);
   if (!link) {
     await answerCallbackQuery(query.id, 'Link invalid ya delete ho chuka hai!', true);
