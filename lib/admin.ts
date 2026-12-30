@@ -93,6 +93,18 @@ export async function sendAdminHome(
   await sendMessage(chatId, text, { reply_markup: adminMenuKeyboard(isOwner) });
 }
 
+function safePreview(text?: string): string | null {
+  if (!text) return null;
+  // Slice by full Unicode code points so emojis/surrogate pairs are never split
+  const sliced = Array.from(text).slice(0, 100).join('');
+  // Strip any stray lone UTF-16 surrogates that Postgres rejects
+  const cleaned = sliced.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    ''
+  );
+  return cleaned || null;
+}
+
 function extractMessageMeta(msg: TelegramMessage): {
   msgType: string;
   fileId: string | null;
@@ -100,7 +112,7 @@ function extractMessageMeta(msg: TelegramMessage): {
   fileSize: number | null;
   captionPreview: string | null;
 } {
-  const captionPreview = (msg.caption ?? msg.text ?? '').slice(0, 120) || null;
+  const captionPreview = safePreview(msg.caption ?? msg.text);
 
   if (msg.document) {
     return {
@@ -521,9 +533,11 @@ async function handleCollectingItem(
 
   if (error) {
     console.error('tg_add_link_item error:', error);
-    await sendMessage(chatId, '❌ Item save nahi ho paaya. Dobara bhejein.', {
-      reply_markup: collectingKeyboard(),
-    });
+    await sendMessage(
+      chatId,
+      `❌ Item save nahi ho paaya.\n<code>${escapeHtml(error.message ?? 'Unknown error')}</code>\nDobara bhejein.`,
+      { reply_markup: collectingKeyboard() }
+    );
     return;
   }
 
