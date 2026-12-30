@@ -48,10 +48,17 @@ export interface TelegramCallbackQuery {
   data?: string;
 }
 
+export interface TelegramChatJoinRequest {
+  chat: TelegramChat;
+  from: TelegramUser;
+  date: number;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
+  chat_join_request?: TelegramChatJoinRequest;
 }
 
 export interface InlineKeyboardButton {
@@ -71,6 +78,7 @@ export interface TgChannelRow {
   username: string | null;
   invite_link: string;
   chat_type: 'channel' | 'group' | 'supergroup';
+  join_mode: 'normal' | 'request';
   is_active: boolean;
   added_at: string;
 }
