@@ -11,6 +11,7 @@ import {
 import {
   answerCallbackQuery,
   copyMessage,
+  createChatInviteLink,
   editMessageText,
   escapeHtml,
   exportChatInviteLink,
@@ -284,29 +285,102 @@ async function handleAddChannelMessage(
     return;
   }
 
-  let inviteLink = chat.username ? `https://t.me/${chat.username}` : chat.invite_link ?? null;
-  if (!inviteLink) {
-    inviteLink = await exportChatInviteLink(chat.id);
+  // Store pending channel details and ask admin: Normal Join vs Request Mode
+  await setUserState(msg.from!.id, 'admin_choose_join_mode', {
+    chat_id: chat.id,
+    title: chat.title ?? chat.username ?? String(chat.id),
+    username: chat.username ?? null,
+    chat_type: chat.type,
+    existing_invite_link: chat.invite_link ?? null,
+  });
+
+  await sendMessage(
+    chatId,
+    `✅ <b>${escapeHtml(chat.title ?? String(chat.id))}</b> verify ho gaya!\n\n` +
+      `Ab <b>Join Mode</b> choose karein:\n` +
+      `• <b>📢 Normal Mode:</b> User direct channel/group join karega.\n` +
+      `• <b>📩 Request Mode (Private):</b> User join request bhejega aur bot use <b>joined</b> maan lega (owner baad me accept kar lega).`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: '📢 Normal Join', callback_data: 'adm:ch_mode:normal' },
+            { text: '📩 Request Mode', callback_data: 'adm:ch_mode:request' },
+          ],
+          [{ text: '❌ Cancel', callback_data: 'adm:cancel' }],
+        ],
+      },
+    }
+  );
+}
+
+async function finalizeAddChannel(
+  chatId: number,
+  adminId: number,
+  joinMode: 'normal' | 'request',
+  isOwner: boolean,
+  editMessageId?: number
+): Promise<void> {
+  const state = await getUserState(adminId);
+  if (!state || state.state !== 'admin_choose_join_mode') {
+    await sendAdminHome(chatId, isOwner, editMessageId);
+    return;
   }
 
-  if (!inviteLink) {
-    await sendMessage(
-      chatId,
-      `⚠️ Invite link nahi mil paaya! Bot ko <b>Invite Users via Link</b> permission de kar dobara try karein.`,
-      { reply_markup: cancelKeyboard() }
-    );
-    return;
+  const targetChatId = Number(state.data['chat_id']);
+  const title = String(state.data['title'] ?? targetChatId);
+  const username = state.data['username'] ? String(state.data['username']) : null;
+  const chatType = String(state.data['chat_type'] ?? 'channel') as
+    | 'channel'
+    | 'group'
+    | 'supergroup';
+  const existingInvite = state.data['existing_invite_link']
+    ? String(state.data['existing_invite_link'])
+    : null;
+
+  let inviteLink: string | null = null;
+  if (joinMode === 'request') {
+    // Always create a dedicated invite link with creates_join_request: true
+    inviteLink = await createChatInviteLink(targetChatId, {
+      createsJoinRequest: true,
+      name: 'Bot Request Link',
+    });
+    if (!inviteLink) {
+      await clearUserState(adminId);
+      await sendMessage(
+        chatId,
+        `⚠️ <b>Request Mode</b> link create nahi ho paaya!\n\n` +
+          `Bot ko channel/group me <b>Invite Users via Link</b> permission dein (aur private channel me check karein), fir dobara add karein.`,
+        { reply_markup: adminMenuKeyboard(isOwner) }
+      );
+      return;
+    }
+  } else {
+    inviteLink = username ? `https://t.me/${username}` : existingInvite;
+    if (!inviteLink) {
+      inviteLink = await exportChatInviteLink(targetChatId);
+    }
+    if (!inviteLink) {
+      await clearUserState(adminId);
+      await sendMessage(
+        chatId,
+        `⚠️ Invite link nahi mil paaya! Bot ko <b>Invite Users via Link</b> permission de kar dobara try karein.`,
+        { reply_markup: adminMenuKeyboard(isOwner) }
+      );
+      return;
+    }
   }
 
   const { error } = await getDb()
     .from('tg_channels')
     .upsert(
       {
-        chat_id: chat.id,
-        title: chat.title ?? chat.username ?? String(chat.id),
-        username: chat.username ?? null,
+        chat_id: targetChatId,
+        title,
+        username,
         invite_link: inviteLink,
-        chat_type: chat.type,
+        chat_type: chatType,
+        join_mode: joinMode,
         is_active: true,
         added_at: new Date().toISOString(),
       },
@@ -319,15 +393,27 @@ async function handleAddChannelMessage(
     return;
   }
 
-  await clearUserState(msg.from!.id);
+  await clearUserState(adminId);
 
-  await sendMessage(
-    chatId,
-    `✅ <b>${escapeHtml(chat.title ?? String(chat.id))}</b> (${chat.type}) force-sub me add ho gaya!\n\n` +
-      `🔗 Invite Link: ${escapeHtml(inviteLink)}\n` +
-      `<i>Yeh channel ab sabhi old aur new links pe automatically lag gaya hai!</i>`,
-    { reply_markup: adminMenuKeyboard(isOwner) }
-  );
+  const modeBadge =
+    joinMode === 'request'
+      ? '📩 <b>Request Mode</b> (request daalte hi user aage badh jayega; owner baad me accept kar lega)'
+      : '📢 <b>Normal Join Mode</b>';
+
+  const doneText =
+    `✅ <b>${escapeHtml(title)}</b> (${chatType}) force-sub me add ho gaya!\n\n` +
+    `Mode: ${modeBadge}\n` +
+    `🔗 Invite Link: ${escapeHtml(inviteLink)}\n` +
+    `<i>Yeh ab sabhi old aur new links pe automatically lag gaya hai!</i>`;
+
+  if (editMessageId) {
+    const edited = await editMessageText(chatId, editMessageId, doneText, {
+      reply_markup: adminMenuKeyboard(isOwner),
+    });
+    if (edited) return;
+  }
+
+  await sendMessage(chatId, doneText, { reply_markup: adminMenuKeyboard(isOwner) });
 }
 
 async function startDraftLink(
@@ -545,10 +631,10 @@ async function showChannelsList(chatId: number, editMessageId?: number): Promise
     return;
   }
 
-  const lines = channels.map(
-    (c, idx) =>
-      `${idx + 1}. <b>${escapeHtml(c.title)}</b> (${c.chat_type})\n   <a href="${escapeHtml(c.invite_link)}">Invite Link</a>`
-  );
+  const lines = channels.map((c, idx) => {
+    const modeBadge = c.join_mode === 'request' ? '📩 Request' : '📢 Normal';
+    return `${idx + 1}. <b>${escapeHtml(c.title)}</b> (${c.chat_type} • ${modeBadge})\n   <a href="${escapeHtml(c.invite_link)}">Invite Link</a>`;
+  });
 
   const buttons = channels.map((c) => [
     { text: `🗑️ Remove: ${c.title.slice(0, 26)}`, callback_data: `adm:del_ch:${c.id}` },
@@ -984,6 +1070,13 @@ export async function handleAdminCallback(
         `2. Fir us group ka <code>@username</code> ya numeric ID (e.g. <code>-1001234567890</code>) yahan bhejein.`,
       { reply_markup: cancelKeyboard() }
     );
+    return;
+  }
+
+  if (data === 'adm:ch_mode:normal' || data === 'adm:ch_mode:request') {
+    const mode = data.endsWith(':request') ? 'request' : 'normal';
+    await answerCallbackQuery(query.id, mode === 'request' ? '📩 Request Mode' : '📢 Normal Mode');
+    await finalizeAddChannel(chatId, adminId, mode, isOwner, messageId);
     return;
   }
 
