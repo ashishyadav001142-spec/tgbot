@@ -147,6 +147,18 @@ export async function exportChatInviteLink(chatId: number): Promise<string | nul
   return res.ok && typeof res.result === 'string' ? res.result : null;
 }
 
+export async function createChatInviteLink(
+  chatId: number,
+  options: { createsJoinRequest?: boolean; name?: string } = {}
+): Promise<string | null> {
+  const res = await callTelegram<{ invite_link: string }>('createChatInviteLink', {
+    chat_id: chatId,
+    ...(options.createsJoinRequest ? { creates_join_request: true } : {}),
+    ...(options.name ? { name: options.name.slice(0, 32) } : {}),
+  });
+  return res.ok && res.result?.invite_link ? res.result.invite_link : null;
+}
+
 export function isJoinedStatus(member: { status: string; is_member?: boolean } | null): boolean {
   if (!member) return false;
   if (
