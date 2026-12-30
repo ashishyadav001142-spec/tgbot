@@ -21,6 +21,7 @@ import {
   getMe,
   sendMessage,
 } from './telegram.js';
+import { handleUserMessage } from './user.js';
 import type {
   InlineKeyboardMarkup,
   TelegramCallbackQuery,
@@ -970,6 +971,13 @@ export async function handleAdminMessage(msg: TelegramMessage, isOwner: boolean)
 
   if (state.state === 'admin_collecting_items') {
     await handleCollectingItem(msg, state.data, isOwner);
+    return;
+  }
+
+  // If admin opened a deep link to test it, verify password / deliver files normally
+  // (typing /start, /admin, or /cancel brings back the Admin Panel).
+  if (state.state === 'user_awaiting_password') {
+    await handleUserMessage(msg);
     return;
   }
 
