@@ -10,8 +10,16 @@ create table if not exists public.tg_channels (
   username text,
   invite_link text not null,
   chat_type text not null check (chat_type in ('channel', 'group', 'supergroup')),
+  join_mode text not null default 'normal' check (join_mode in ('normal', 'request')),
   is_active boolean not null default true,
   added_at timestamptz not null default now()
+);
+
+create table if not exists public.tg_join_requests (
+  chat_id bigint not null,
+  user_id bigint not null,
+  requested_at timestamptz not null default now(),
+  primary key (chat_id, user_id)
 );
 
 create index if not exists idx_tg_channels_active
@@ -127,6 +135,7 @@ alter table public.tg_password_attempts enable row level security;
 alter table public.tg_scheduled_deletions enable row level security;
 alter table public.tg_meta enable row level security;
 alter table public.tg_admins enable row level security;
+alter table public.tg_join_requests enable row level security;
 
 -- Helper function to atomically add an item to a draft link in exact arrival order
 create or replace function public.tg_add_link_item(
