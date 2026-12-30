@@ -4,6 +4,7 @@ import {
   clearUserState,
   getActiveChannels,
   getDb,
+  getPendingRequestChatIds,
   getUserState,
   setUserState,
 } from './db.js';
@@ -44,14 +45,31 @@ async function getUnjoinedChannels(userId: number): Promise<TgChannelRow[]> {
   const channels = await getActiveChannels();
   if (channels.length === 0) return [];
 
-  const results = await Promise.all(
-    channels.map(async (ch) => {
-      const member = await getChatMember(ch.chat_id, userId);
-      return isJoinedStatus(member) ? null : ch;
-    })
-  );
+  // Check membership status in parallel for all active channels
+  const notYetMember = (
+    await Promise.all(
+      channels.map(async (ch) => {
+        const member = await getChatMember(ch.chat_id, userId);
+        return isJoinedStatus(member) ? null : ch;
+      })
+    )
+  ).filter((ch): ch is TgChannelRow => ch !== null);
 
-  return results.filter((ch): ch is TgChannelRow => ch !== null);
+  if (notYetMember.length === 0) return [];
+
+  // For Request Mode channels, a pending join request counts as joined!
+  const requestModeIds = notYetMember
+    .filter((ch) => ch.join_mode === 'request')
+    .map((ch) => ch.chat_id);
+
+  if (requestModeIds.length === 0) {
+    return notYetMember;
+  }
+
+  const requestedIds = await getPendingRequestChatIds(userId, requestModeIds);
+  return notYetMember.filter(
+    (ch) => !(ch.join_mode === 'request' && requestedIds.has(ch.chat_id))
+  );
 }
 
 async function promptJoinChannels(
@@ -62,16 +80,21 @@ async function promptJoinChannels(
 ): Promise<void> {
   const rows: InlineKeyboardButton[][] = unjoined.map((ch) => [
     {
-      text: `📢 Join ${ch.title.slice(0, 32)}`,
+      text: `${ch.join_mode === 'request' ? '📩 Request' : '📢 Join'} ${ch.title.slice(0, 30)}`,
       url: ch.invite_link,
     },
   ]);
   rows.push([{ text: '🔄 Try Again / Verify Join', callback_data: `usr:chk:${token}` }]);
 
+  const hasRequestMode = unjoined.some((ch) => ch.join_mode === 'request');
+  const note = hasRequestMode
+    ? `<i>Join ya Request bhejne ke baad <b>Try Again</b> button dabayein.</i>`
+    : `<i>Join karne ke baad <b>Try Again</b> button dabayein.</i>`;
+
   const text =
     `<b>🔐 Access Locked!</b>\n\n` +
     `File pane ke liye pehle neeche diye gaye sabhi channels / groups join karein (${unjoined.length} pending):\n\n` +
-    `<i>Join karne ke baad <b>Try Again</b> button dabayein.</i>`;
+    note;
 
   if (
     editMessageId &&
