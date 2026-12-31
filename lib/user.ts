@@ -2,6 +2,7 @@ import { getConfig } from './config.js';
 import { verifyPassword } from './crypto.js';
 import {
   clearUserState,
+  deleteJoinRequest,
   getActiveChannels,
   getDb,
   getPendingRequestChatIds,
@@ -45,31 +46,43 @@ async function getUnjoinedChannels(userId: number): Promise<TgChannelRow[]> {
   const channels = await getActiveChannels();
   if (channels.length === 0) return [];
 
-  // Check membership status in parallel for all active channels
-  const notYetMember = (
-    await Promise.all(
-      channels.map(async (ch) => {
-        const member = await getChatMember(ch.chat_id, userId);
-        return isJoinedStatus(member) ? null : ch;
-      })
-    )
-  ).filter((ch): ch is TgChannelRow => ch !== null);
+  // Always check real-time membership status for ALL active channels (old & new links,
+  // every user including owner & sub-admins).
+  const checks = await Promise.all(
+    channels.map(async (ch) => {
+      const member = await getChatMember(ch.chat_id, userId);
+      const joined = isJoinedStatus(member);
+      const kicked = member?.status === 'kicked';
+      return { ch, joined, kicked };
+    })
+  );
 
+  // If user is now a real member, clean up any old pending join request row so that
+  // if they leave the channel later, force-sub IMMEDIATELY blocks them again!
+  const joinedReqIds = checks
+    .filter((c) => c.joined && c.ch.join_mode === 'request')
+    .map((c) => c.ch.chat_id);
+  if (joinedReqIds.length > 0) {
+    void Promise.all(joinedReqIds.map((cid) => deleteJoinRequest(cid, userId)));
+  }
+
+  const notYetMember = checks.filter((c) => !c.joined);
   if (notYetMember.length === 0) return [];
 
-  // For Request Mode channels, a pending join request counts as joined!
+  // For Request Mode channels (and ONLY when user is not banned/kicked),
+  // a pending join request counts as joined until owner accepts/rejects.
   const requestModeIds = notYetMember
-    .filter((ch) => ch.join_mode === 'request')
-    .map((ch) => ch.chat_id);
+    .filter((c) => !c.kicked && c.ch.join_mode === 'request')
+    .map((c) => c.ch.chat_id);
 
   if (requestModeIds.length === 0) {
-    return notYetMember;
+    return notYetMember.map((c) => c.ch);
   }
 
   const requestedIds = await getPendingRequestChatIds(userId, requestModeIds);
-  return notYetMember.filter(
-    (ch) => !(ch.join_mode === 'request' && requestedIds.has(ch.chat_id))
-  );
+  return notYetMember
+    .filter((c) => !(!c.kicked && c.ch.join_mode === 'request' && requestedIds.has(c.ch.chat_id)))
+    .map((c) => c.ch);
 }
 
 async function promptJoinChannels(
