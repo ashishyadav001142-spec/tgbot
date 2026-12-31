@@ -96,6 +96,18 @@ export async function recordJoinRequest(chatId: number, userId: number): Promise
   }
 }
 
+export async function deleteJoinRequest(chatId: number, userId: number): Promise<void> {
+  const { error } = await getDb()
+    .from('tg_join_requests')
+    .delete()
+    .eq('chat_id', chatId)
+    .eq('user_id', userId);
+
+  if (error) {
+    console.error('deleteJoinRequest error:', error);
+  }
+}
+
 export async function getPendingRequestChatIds(
   userId: number,
   chatIds: number[]
