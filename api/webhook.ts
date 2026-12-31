@@ -1,7 +1,7 @@
 import { waitUntil } from '@vercel/functions';
 import { getConfig } from '../lib/config.js';
 import { safeEqual } from '../lib/crypto.js';
-import { isAuthorizedAdmin, recordJoinRequest } from '../lib/db.js';
+import { deleteJoinRequest, isAuthorizedAdmin, recordJoinRequest } from '../lib/db.js';
 import { handleAdminCallback, handleAdminMessage } from '../lib/admin.js';
 import { handleUserCallback, handleUserMessage, handleUserStartWithToken } from '../lib/user.js';
 import { runOpportunisticCleanup } from '../lib/cleanup.js';
@@ -44,6 +44,22 @@ export async function POST(request: Request): Promise<Response> {
         update.chat_join_request.chat.id,
         update.chat_join_request.from.id
       );
+    } else if (update.chat_member) {
+      // Whenever a user joins (accepted) OR leaves/is kicked, remove any stale join request
+      // row so that leaving later ALWAYS triggers force-sub immediately!
+      const cm = update.chat_member;
+      const status = cm.new_chat_member?.status;
+      const targetUserId = cm.new_chat_member?.user?.id;
+      if (
+        targetUserId &&
+        (status === 'member' ||
+          status === 'administrator' ||
+          status === 'creator' ||
+          status === 'left' ||
+          status === 'kicked')
+      ) {
+        await deleteJoinRequest(cm.chat.id, targetUserId);
+      }
     } else if (update.callback_query) {
       const query = update.callback_query;
       const fromId = query.from.id;
