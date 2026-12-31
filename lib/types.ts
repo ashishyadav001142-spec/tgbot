@@ -54,11 +54,23 @@ export interface TelegramChatJoinRequest {
   date: number;
 }
 
+export interface TelegramChatMemberUpdated {
+  chat: TelegramChat;
+  from: TelegramUser;
+  date: number;
+  new_chat_member: {
+    user: TelegramUser;
+    status: string;
+    is_member?: boolean;
+  };
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
   chat_join_request?: TelegramChatJoinRequest;
+  chat_member?: TelegramChatMemberUpdated;
 }
 
 export interface InlineKeyboardButton {
